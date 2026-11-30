@@ -201,7 +201,7 @@ function AgentCell({ m }) {
 function AgentActivity({ agent }) {
   if (!agent) return <p className="muted">The agent has not processed this message yet.</p>
   const replyLabel = (s) =>
-    ({ sent: 'Reply sent', draft: 'Draft reply (awaiting approval)', rejected: 'Reply rejected' }[s] ||
+    ({ sent: 'Reply sent', draft: 'Draft reply (awaiting approval)', rejected: 'Reply rejected', superseded: 'Draft superseded (replied manually)' }[s] ||
       `Reply (${s})`)
   return (
     <div className="inbox-agent">
@@ -286,9 +286,10 @@ function MessageReader({ mailboxId, uid, onClose, onChanged }) {
   const [busy, setBusy] = useState('')
   const [view, setView] = useState('html')
 
+  const reload = () => api.getInboxMessage(mailboxId, uid).then(setMsg).catch((e) => setError(e.message))
   useEffect(() => {
     setMsg(null)
-    api.getInboxMessage(mailboxId, uid).then(setMsg).catch((e) => setError(e.message))
+    reload()
   }, [mailboxId, uid])
 
   const act = async (key, fn) => {
@@ -376,7 +377,15 @@ function MessageReader({ mailboxId, uid, onClose, onChanged }) {
               <div className="reader-body">{msg.body_text || '(empty body)'}</div>
             )}
           </div>
-          <Composer mailboxId={mailboxId} uid={uid} to={msg.from_address} />
+          <Composer
+            mailboxId={mailboxId}
+            uid={uid}
+            to={msg.from_address}
+            onSent={() => {
+              reload()
+              onChanged()
+            }}
+          />
         </>
       )}
     </div>
@@ -413,7 +422,7 @@ function bbToHtml(t) {
   return s.replace(/\n/g, '<br>')
 }
 
-function Composer({ mailboxId, uid, to }) {
+function Composer({ mailboxId, uid, to, onSent }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [preview, setPreview] = useState(false)
@@ -467,6 +476,7 @@ function Composer({ mailboxId, uid, to }) {
       setPreview(false)
       setOpen(false)
       setSent(true)
+      onSent()
     })
   const cancel = () => {
     if (text.trim() && !window.confirm('Discard this reply?')) return

@@ -231,6 +231,39 @@ with TestClient(app) as client:  # context manager triggers lifespan (bootstrap 
     assert r.status_code == 200, r.text
     print("replies:", r.json())
 
+    # Approval-queue draft: AI revise fails cleanly (fake key), then a manual reply
+    # from the Inbox supersedes the draft and marks the email replied + read.
+    from app.database import SessionLocal
+    from app.models import Email, Reply
+    from app.services import imap_client, smtp_client
+
+    with SessionLocal() as s:
+        em = Email(mailbox_id=mb["id"], imap_uid=7, message_id="<m1@x>", from_address="c@x.com",
+                   subject="Help", body_text="hi", status="awaiting_approval")
+        em.replies.append(Reply(body="draft", status="draft"))
+        s.add(em)
+        s.commit()
+        draft_id = em.replies[0].id
+    r = client.post(f"/api/replies/{draft_id}/revise", headers=headers,
+                    json={"body": "draft", "instruction": "shorter"})
+    assert r.status_code == 502, r.text
+    print("revise draft fails cleanly with invalid key (502)")
+
+    flagged = []
+    imap_client.fetch_message = lambda **kw: {"message_id": "<m1@x>", "subject": "Help", "from_address": "c@x.com"}
+    imap_client.set_seen = lambda **kw: flagged.append(kw["uids"])
+    smtp_client.send_email = lambda **kw: None
+    r = client.post(f"/api/mailboxes/{mb['id']}/inbox/7/reply", headers=headers, json={"body": "[b]Done[/b]"})
+    assert r.status_code == 204, r.text
+    with SessionLocal() as s:
+        em = s.query(Email).filter_by(message_id="<m1@x>").one()
+        assert em.status == "replied", em.status
+        assert sorted(x.status for x in em.replies) == ["sent", "superseded"], [x.status for x in em.replies]
+    assert flagged == [[7]], flagged
+    r = client.get("/api/replies", headers=headers)
+    assert all(x["id"] != draft_id for x in r.json())
+    print("manual reply supersedes draft, email replied + marked read: ok")
+
     r = client.delete(f"/api/mailboxes/{mb['id']}", headers=headers)
     assert r.status_code == 204, r.text
     print("mailbox deleted (cascade)")

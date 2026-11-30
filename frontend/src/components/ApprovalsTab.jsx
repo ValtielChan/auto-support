@@ -2,11 +2,34 @@ import { useEffect, useState } from 'react'
 import { api, fmtDate } from '../api.js'
 import { Alert, Spinner } from './ui.jsx'
 
+const REVISE_CHIPS = [
+  ['Shorter', 'Make it shorter and more to the point.'],
+  ['More detailed', 'Add more helpful detail.'],
+  ['Warmer', 'Make the tone warmer and friendlier.'],
+  ['More formal', 'Make the tone more formal.'],
+  ['Rewrite', 'Rewrite this reply from scratch.'],
+]
+
 function DraftCard({ draft, onDone, onError }) {
   const [body, setBody] = useState(draft.body)
   const [busy, setBusy] = useState('')
   const [showOriginal, setShowOriginal] = useState(false)
+  const [instruction, setInstruction] = useState('')
   const dirty = body !== draft.body
+
+  const revise = async (key, instr) => {
+    setBusy(key)
+    onError('')
+    try {
+      const r = await api.reviseReply(draft.id, body, instr)
+      setBody(r.body || body)
+      if (key === 'ai-custom') setInstruction('')
+    } catch (e) {
+      onError(e.message)
+    } finally {
+      setBusy('')
+    }
+  }
 
   const act = async (action) => {
     setBusy(action)
@@ -37,7 +60,33 @@ function DraftCard({ draft, onDone, onError }) {
         </button>
       </div>
       {showOriginal && <pre className="email-body">{draft.email.body_text}</pre>}
-      <textarea rows={10} value={body} onChange={(e) => setBody(e.target.value)} />
+      <textarea rows={10} value={body} onChange={(e) => setBody(e.target.value)} disabled={busy.startsWith('ai')} />
+      <div className="composer-ai">
+        <span className="composer-ai-label">
+          <i className="fa-solid fa-wand-magic-sparkles" /> AI
+        </span>
+        {REVISE_CHIPS.map(([label, instr]) => (
+          <button key={label} className="chip" disabled={busy !== ''} onClick={() => revise(`ai-${label}`, instr)}>
+            {busy === `ai-${label}` ? '…' : label}
+          </button>
+        ))}
+        <form
+          className="composer-ai-custom"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (instruction.trim()) revise('ai-custom', instruction.trim())
+          }}
+        >
+          <input
+            value={instruction}
+            placeholder="Tell the AI how to change this draft…"
+            onChange={(e) => setInstruction(e.target.value)}
+          />
+          <button className="btn btn-small" disabled={busy !== '' || !instruction.trim()}>
+            {busy === 'ai-custom' ? 'Revising…' : 'Revise'}
+          </button>
+        </form>
+      </div>
       <div className="actions">
         {dirty && (
           <button className="btn" onClick={() => act('save')} disabled={busy !== ''}>

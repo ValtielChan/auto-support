@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload
 
 from ..models import Email, Reply
-from ..schemas import ReplyOut, ReplyUpdate, ReplyWithEmail
+from ..schemas import ReplyOut, ReplyReviseIn, ReplyReviseOut, ReplyUpdate, ReplyWithEmail
+from ..services import llm
 from ..services.agent_runner import send_reply
 from .deps import get_current_user, get_db
 
@@ -63,3 +64,28 @@ def reject_reply(reply_id: int, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(reply)
     return reply
+
+
+@router.post("/{reply_id}/revise", response_model=ReplyReviseOut)
+def revise_reply(reply_id: int, payload: ReplyReviseIn, db: Session = Depends(get_db)):
+    """Rewrite a draft with the AI per an instruction. Not persisted - the client
+    edits the result and saves/approves it as usual."""
+    reply = _get_or_404(db, reply_id)
+    if reply.status != "draft":
+        raise HTTPException(status_code=400, detail="Only drafts can be revised")
+    email = reply.email
+    agent = email.mailbox.agent
+    if agent is None:
+        raise HTTPException(status_code=422, detail="No agent configured for this mailbox")
+    try:
+        client, default_model = llm.get_llm(db)
+    except llm.LLMNotConfigured as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    try:
+        body = llm.draft_reply(
+            client, agent.model or default_model, agent, agent.documents, email,
+            payload.instruction, current_draft=payload.body or reply.body,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"LLM error: {exc}")
+    return ReplyReviseOut(body=body)

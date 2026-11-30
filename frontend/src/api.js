@@ -97,6 +97,8 @@ export const api = {
   updateReply: (id, body) => request(`/replies/${id}`, { method: 'PUT', body: { body } }),
   approveReply: (id) => request(`/replies/${id}/approve`, { method: 'POST' }),
   rejectReply: (id) => request(`/replies/${id}/reject`, { method: 'POST' }),
+  reviseReply: (id, body, instruction) =>
+    request(`/replies/${id}/revise`, { method: 'POST', body: { body, instruction } }),
 
   listRuns: (params) => request(`/runs${qs(params)}`),
 

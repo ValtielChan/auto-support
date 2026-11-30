@@ -190,7 +190,7 @@ class Email(Base):
     )
 
 
-REPLY_STATUSES = ("draft", "sent", "rejected")
+REPLY_STATUSES = ("draft", "sent", "rejected", "superseded")
 
 
 class Reply(Base):

@@ -963,6 +963,8 @@ input[type='radio'] { accent-color: var(--pink-dark); }
 .btn-active { background: var(--green); }
 .composer-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-bottom: 0.5rem; }
 .composer-ai-label { font-weight: 700; font-size: 0.8rem; text-transform: uppercase; }
+.composer-ai-custom { display: flex; gap: 0.35rem; flex: 1 1 16rem; }
+.composer-ai-custom input { padding: 0.25rem 0.5rem; font-size: 0.85rem; }
 .chip {
   border: var(--border);
   background: var(--pink);

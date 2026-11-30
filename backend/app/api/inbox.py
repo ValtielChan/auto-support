@@ -4,7 +4,7 @@ unread, reply and delete - merged with the agent's verdict on each message."""
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from ..models import Email, Mailbox
+from ..models import Email, Mailbox, Reply, utcnow
 from ..schemas import (
     InboxAgentDetail,
     InboxDeleteIn,
@@ -175,6 +175,25 @@ def reply_inbox_message(
         )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"SMTP error: {exc}")
+    # A manual reply settles the message: log it on the agent's row, supersede any
+    # pending draft (it must not be sent twice) and mark it read so the next run
+    # doesn't re-queue it.
+    e = _verdicts(db, mailbox_id, [original["message_id"]] if original["message_id"] else []).get(
+        original["message_id"]
+    )
+    if e:
+        for r in e.replies:
+            if r.status == "draft":
+                r.status = "superseded"
+        e.replies.append(
+            Reply(body=bbcode.to_plain(payload.body), status="sent", model_used="manual", sent_at=utcnow())
+        )
+        e.status = "replied"
+        db.commit()
+    try:
+        imap_client.set_seen(**_imap_args(mailbox), uids=[uid], seen=True)
+    except Exception:
+        pass  # the reply is sent; a failed flag update must not report an error
 
 
 @router.post("/{mailbox_id}/inbox/{uid}/suggest", response_model=InboxSuggestOut)

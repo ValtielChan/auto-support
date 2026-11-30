@@ -155,10 +155,12 @@ def draft_reply(
     documents: list[Document],
     email: Email,
     instruction: str = "",
+    current_draft: str = "",
 ) -> str:
     """On-demand: write a full reply body for a message, following an instruction.
 
-    Used by the Inbox composer's AI assist - returns plain text ready to edit/send.
+    Used by the Inbox composer's AI assist and to revise approval-queue drafts
+    (`current_draft`) - returns plain text ready to edit/send.
     """
     parts = [
         "You are a customer support agent drafting an email reply on behalf of a company.",
@@ -176,8 +178,17 @@ def draft_reply(
         "JSON, no preamble). Do not invent facts, prices or features not in the context."
     )
     system = "\n".join(parts)
-    directive = instruction.strip() or "Write the most appropriate reply to this email."
-    user = f"Instruction: {directive}\n\nCustomer email:\n\n" + _email_as_text(email)
+    if current_draft.strip():
+        directive = instruction.strip() or "Improve this draft."
+        user = (
+            f"Instruction: {directive}\n\nRevise this draft reply following the instruction "
+            "(keep whatever the instruction doesn't ask to change) and return the full "
+            f"revised reply:\n\n{current_draft.strip()}\n\nCustomer email:\n\n"
+            + _email_as_text(email)
+        )
+    else:
+        directive = instruction.strip() or "Write the most appropriate reply to this email."
+        user = f"Instruction: {directive}\n\nCustomer email:\n\n" + _email_as_text(email)
     resp = client.chat.completions.create(
         model=model,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],

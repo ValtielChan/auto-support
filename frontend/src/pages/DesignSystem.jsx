@@ -62,6 +62,17 @@ export default function DesignSystem() {
             </div>
           ))}
         </div>
+        <div className="composer-ai">
+          <span className="composer-ai-label">
+            <i className="fa-solid fa-wand-magic-sparkles" /> AI
+          </span>
+          <button className="chip">Shorter</button>
+          <button className="chip">Warmer</button>
+          <div className="composer-ai-custom">
+            <input placeholder="AI chips + free instruction (composer, approval queue)" />
+            <button className="btn btn-small">Revise</button>
+          </div>
+        </div>
       </div>
 
       <div className="card">

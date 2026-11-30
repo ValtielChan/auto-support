@@ -206,6 +206,15 @@ class ReplyUpdate(BaseModel):
     body: str
 
 
+class ReplyReviseIn(BaseModel):
+    body: str
+    instruction: str = ""
+
+
+class ReplyReviseOut(BaseModel):
+    body: str
+
+
 # ---------------------------------------------------------------- runs
 
 class RunEmailReport(BaseModel):
