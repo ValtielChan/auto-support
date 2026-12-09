@@ -198,7 +198,7 @@ function AgentCell({ m }) {
   )
 }
 
-function AgentActivity({ agent, replyBodies, onChanged }) {
+function AgentActivity({ agent, tr, onChanged }) {
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState('')
   if (!agent) return <p className="muted">The agent has not processed this message yet.</p>
@@ -227,12 +227,12 @@ function AgentActivity({ agent, replyBodies, onChanged }) {
       </div>
       {agent.category_reason && (
         <p>
-          <strong>Classification:</strong> {agent.category_reason}
+          <strong>Classification:</strong> {tr?.category_reason ?? agent.category_reason}
         </p>
       )}
       {agent.action_reason && (
         <p>
-          <strong>Decision:</strong> {agent.action_reason}
+          <strong>Decision:</strong> {tr?.action_reason ?? agent.action_reason}
         </p>
       )}
       {agent.error && <p className="error-inline">Error: {agent.error}</p>}
@@ -249,7 +249,7 @@ function AgentActivity({ agent, replyBodies, onChanged }) {
               {r.model_used ? ` · ${r.model_used}` : ''}
             </span>
           </p>
-          <pre className="inbox-body">{replyBodies?.[i] ?? r.body}</pre>
+          <pre className="inbox-body">{tr?.replies?.[i] ?? r.body}</pre>
           {r.status === 'draft' && (
             <div className="actions">
               <button className="btn btn-primary btn-small" onClick={() => approve(r.id)} disabled={busy !== null}>
@@ -393,7 +393,7 @@ function MessageReader({ mailboxId, uid, onClose, onChanged }) {
             )}
             <AgentActivity
               agent={msg.agent}
-              replyBodies={translated ? tr.replies : null}
+              tr={translated ? tr : null}
               onChanged={() => {
                 reload()
                 onChanged()

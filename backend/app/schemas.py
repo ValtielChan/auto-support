@@ -331,6 +331,8 @@ class InboxTranslateOut(BaseModel):
     language: str
     body: str | None = None
     replies: list[str] | None = None
+    category_reason: str | None = None
+    action_reason: str | None = None
 
 
 # ---------------------------------------------------------------- settings

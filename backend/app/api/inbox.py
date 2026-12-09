@@ -6,7 +6,7 @@ import hashlib
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from ..models import Email, Mailbox, Reply, utcnow
+from ..models import Email, Mailbox, Reply, Translation, utcnow
 from ..schemas import (
     InboxAgentDetail,
     InboxDeleteIn,
@@ -230,15 +230,11 @@ def suggest_reply(
     return InboxSuggestOut(body=body)
 
 
-# ponytail: in-process cache, lost on restart and capped by a crude clear - move to a
-# DB column if translation cost ever matters.
-_translations: dict[str, InboxTranslateOut] = {}
-
-
 @router.post("/{mailbox_id}/inbox/{uid}/translate", response_model=InboxTranslateOut)
 def translate_inbox_message(mailbox_id: int, uid: int, db: Session = Depends(get_db)):
-    """Translate the thread as it stands (message + agent/manual replies) into
-    French - unless it is already French or English (body/replies stay null)."""
+    """Translate the thread as it stands (message + replies + the agent's reasons)
+    into French - unless it is already French or English (fields stay null).
+    Cached in DB: a thread is only ever translated once per version."""
     mailbox = _mailbox(db, mailbox_id)
     try:
         m = imap_client.fetch_message(**_imap_args(mailbox), uid=uid)
@@ -246,10 +242,12 @@ def translate_inbox_message(mailbox_id: int, uid: int, db: Session = Depends(get
         raise HTTPException(status_code=502, detail=f"IMAP error: {exc}")
     e = _verdicts(db, mailbox_id, [m["message_id"]] if m["message_id"] else []).get(m["message_id"])
     replies = [r.body for r in sorted(e.replies, key=lambda r: r.id)] if e else []
-    texts = [m.get("body_text", "") or "", *replies]
+    reasons = [(e.category_reason or "") if e else "", (e.action_reason or "") if e else ""]
+    texts = [m.get("body_text", "") or "", *replies, *reasons]
     key = hashlib.sha256("\x00".join(texts).encode()).hexdigest()
-    if key in _translations:
-        return _translations[key]
+    cached = db.get(Translation, key)
+    if cached:
+        return InboxTranslateOut.model_validate_json(cached.payload)
     try:
         client, default_model = llm.get_llm(db)
     except llm.LLMNotConfigured as exc:
@@ -261,8 +259,12 @@ def translate_inbox_message(mailbox_id: int, uid: int, db: Session = Depends(get
         raise HTTPException(status_code=502, detail=f"LLM error: {exc}")
     out = InboxTranslateOut(language=r["language"])
     if r["texts"]:
-        out.body, out.replies = r["texts"][0], r["texts"][1:]
-    if len(_translations) > 500:
-        _translations.clear()
-    _translations[key] = out
+        t = r["texts"]
+        out.body, out.replies = t[0], t[1 : 1 + len(replies)]
+        out.category_reason, out.action_reason = (x or None for x in t[-2:])
+    # Cache real translations and genuine FR/EN verdicts; a failed translation of a
+    # foreign thread is retried on the next open.
+    if r["texts"] or r["language"] in llm.TRANSLATE_SKIP:
+        db.merge(Translation(key=key, payload=out.model_dump_json()))
+        db.commit()
     return out

@@ -304,20 +304,24 @@ TRANSLATE_SKIP = ("fr", "en")
 
 
 def translate_thread(client: OpenAI, model: str, texts: list[str]) -> dict:
-    """Translate a thread (message + replies) into French unless it is already in
-    French or English. Returns {"language": code, "texts": [...] | None}."""
+    """Translate a thread (texts[0] = the message) into French unless it is already
+    French or English. Returns {"language": code, "texts": [...] | None}; texts is
+    None when no translation is needed or the model failed to translate."""
     numbered = "\n\n".join(f"<<<{i}>>>\n{t[:MAX_BODY_CHARS]}" for i, t in enumerate(texts))
+    # Asking for the output under a "french" key matters: with a neutral key the
+    # model (gpt-5.6) echoed the source text back untranslated.
     system = (
-        "You translate email threads for a French-speaking reader.\n"
-        "Detect the main language of the FIRST text (ISO 639-1 code). If it is French "
-        'or English, respond {"language": "<code>", "texts": []}. Otherwise translate '
-        "EVERY text into French, faithfully, keeping line breaks, names, links and "
-        'quoted history, and respond {"language": "<code>", "texts": ["<text 0 in '
-        'French>", "<text 1 in French>", ...]} with exactly one entry per input text.'
+        "You are a translator into French. The user sends numbered texts (<<<0>>>, <<<1>>>...).\n"
+        "1. Detect the language of text 0 (ISO 639-1 code).\n"
+        '2. If it is "fr" or "en", respond {"language": "<code>", "french": []}.\n'
+        "3. Otherwise, TRANSLATE each text into French (the output must be written in "
+        "French, never in the source language), faithfully, keeping line breaks, names, "
+        'links and quoted history. Respond {"language": "<code>", "french": ["<text 0 '
+        'translated into French>", ...]} with exactly one entry per text.'
     )
     result = _chat_json(client, model, system, numbered)
     lang = str(result.get("language", "")).lower().strip()[:5]
-    out = result.get("texts") or []
-    if lang in TRANSLATE_SKIP or len(out) != len(texts):
+    out = [str(t) for t in (result.get("french") or [])]
+    if lang in TRANSLATE_SKIP or len(out) != len(texts) or (texts[0].strip() and out[0].strip() == texts[0].strip()):
         return {"language": lang, "texts": None}
-    return {"language": lang, "texts": [str(t) for t in out]}
+    return {"language": lang, "texts": out}

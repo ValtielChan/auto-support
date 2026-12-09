@@ -228,3 +228,14 @@ class RunLog(Base):
     report: Mapped[str | None] = mapped_column(Text, default=None)
 
     mailbox: Mapped[Mailbox] = relationship(back_populates="runs")
+
+
+class Translation(Base):
+    """Cached thread translation, keyed by a hash of the source texts (any edit to
+    the thread = new key). `payload` is the InboxTranslateOut JSON."""
+
+    __tablename__ = "translations"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    payload: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
