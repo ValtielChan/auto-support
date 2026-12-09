@@ -269,6 +269,7 @@ class InboxItem(BaseModel):
 
 class InboxReplyOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+    id: int
     body: str
     status: str
     model_used: str | None = None
@@ -323,6 +324,13 @@ class InboxSuggestIn(BaseModel):
 
 class InboxSuggestOut(BaseModel):
     body: str
+
+
+class InboxTranslateOut(BaseModel):
+    """`body`/`replies` are null when no translation is needed (French/English)."""
+    language: str
+    body: str | None = None
+    replies: list[str] | None = None
 
 
 # ---------------------------------------------------------------- settings

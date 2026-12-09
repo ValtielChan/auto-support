@@ -198,8 +198,22 @@ function AgentCell({ m }) {
   )
 }
 
-function AgentActivity({ agent }) {
+function AgentActivity({ agent, replyBodies, onChanged }) {
+  const [busy, setBusy] = useState(null)
+  const [error, setError] = useState('')
   if (!agent) return <p className="muted">The agent has not processed this message yet.</p>
+  const approve = async (id) => {
+    setBusy(id)
+    setError('')
+    try {
+      await api.approveReply(id)
+      onChanged()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(null)
+    }
+  }
   const replyLabel = (s) =>
     ({ sent: 'Reply sent', draft: 'Draft reply (awaiting approval)', rejected: 'Reply rejected', superseded: 'Draft superseded (replied manually)' }[s] ||
       `Reply (${s})`)
@@ -235,9 +249,17 @@ function AgentActivity({ agent }) {
               {r.model_used ? ` · ${r.model_used}` : ''}
             </span>
           </p>
-          <pre className="inbox-body">{r.body}</pre>
+          <pre className="inbox-body">{replyBodies?.[i] ?? r.body}</pre>
+          {r.status === 'draft' && (
+            <div className="actions">
+              <button className="btn btn-primary btn-small" onClick={() => approve(r.id)} disabled={busy !== null}>
+                <i className="fa-solid fa-paper-plane" /> {busy === r.id ? 'Sending…' : 'Approve & send'}
+              </button>
+            </div>
+          )}
         </div>
       ))}
+      <Alert>{error}</Alert>
     </div>
   )
 }
@@ -285,8 +307,16 @@ function MessageReader({ mailboxId, uid, onClose, onChanged }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [view, setView] = useState('html')
+  const [tr, setTr] = useState(null)
+  const [showOriginal, setShowOriginal] = useState(false)
 
-  const reload = () => api.getInboxMessage(mailboxId, uid).then(setMsg).catch((e) => setError(e.message))
+  // Translation runs alongside the load: non-French/English threads get a French
+  // version (message + replies as they stand now); a failure just keeps the original.
+  const reload = () => {
+    api.translateInboxMessage(mailboxId, uid).then(setTr).catch(() => setTr(null))
+    return api.getInboxMessage(mailboxId, uid).then(setMsg).catch((e) => setError(e.message))
+  }
+  const translated = tr?.body != null && !showOriginal
   useEffect(() => {
     setMsg(null)
     reload()
@@ -351,10 +381,27 @@ function MessageReader({ mailboxId, uid, onClose, onChanged }) {
       ) : (
         <>
           <div className="reader-scroll">
-            <AgentActivity agent={msg.agent} />
+            {tr?.body != null && (
+              <div className="viewtoggle">
+                <button className={`btn btn-small ${!showOriginal ? 'btn-active' : ''}`} onClick={() => setShowOriginal(false)}>
+                  <i className="fa-solid fa-language" /> Traduit ({tr.language.toUpperCase()} → FR)
+                </button>
+                <button className={`btn btn-small ${showOriginal ? 'btn-active' : ''}`} onClick={() => setShowOriginal(true)}>
+                  Original
+                </button>
+              </div>
+            )}
+            <AgentActivity
+              agent={msg.agent}
+              replyBodies={translated ? tr.replies : null}
+              onChanged={() => {
+                reload()
+                onChanged()
+              }}
+            />
             <div className="reader-msg-head">
               <h3>Message</h3>
-              {msg.body_html && (
+              {msg.body_html && !translated && (
                 <div className="viewtoggle">
                   <button
                     className={`btn btn-small ${view === 'html' ? 'btn-active' : ''}`}
@@ -371,7 +418,9 @@ function MessageReader({ mailboxId, uid, onClose, onChanged }) {
                 </div>
               )}
             </div>
-            {view === 'html' && msg.body_html ? (
+            {translated ? (
+              <div className="reader-body">{tr.body}</div>
+            ) : view === 'html' && msg.body_html ? (
               <HtmlEmail html={msg.body_html} />
             ) : (
               <div className="reader-body">{msg.body_text || '(empty body)'}</div>

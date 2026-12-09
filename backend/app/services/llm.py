@@ -117,7 +117,7 @@ def classify_email(client: OpenAI, model: str, agent: Agent, email: Email) -> di
         "- spam: junk, phishing, irrelevant mass mail\n"
         "- other: anything that does not fit the categories above\n\n"
         'Respond with a JSON object: {"category": "<one of the categories>", '
-        '"reason": "<one short sentence>"}'
+        '"reason": "<one short sentence, ALWAYS in French whatever the email\'s language>"}'
     )
     result = _chat_json(client, model, system, _email_as_text(email))
     category = str(result.get("category", "other")).lower().strip()
@@ -276,6 +276,8 @@ def generate_reply(
         '{"action": "reply" | "escalate" | "ignore", '
         '"body": "<the full plain-text email body, or empty string when ignoring>", '
         '"reason": "<one short sentence explaining your decision>"}\n'
+        "The reason is an internal note for the French-speaking inbox owner: ALWAYS "
+        "write it in French, whatever the language of the email and the reply.\n"
         "For reply/escalate the body must be plain text (no markdown, no HTML), ready "
         "to send as-is. Do not invent facts, prices, links or features that are not in "
         "the context. Never mention that you are an AI unless the guidelines ask you to."
@@ -296,3 +298,26 @@ def generate_reply(
     if not body:
         raise ValueError("LLM returned an empty reply body")
     return {"action": action, "body": body, "reason": reason}
+
+
+TRANSLATE_SKIP = ("fr", "en")
+
+
+def translate_thread(client: OpenAI, model: str, texts: list[str]) -> dict:
+    """Translate a thread (message + replies) into French unless it is already in
+    French or English. Returns {"language": code, "texts": [...] | None}."""
+    numbered = "\n\n".join(f"<<<{i}>>>\n{t[:MAX_BODY_CHARS]}" for i, t in enumerate(texts))
+    system = (
+        "You translate email threads for a French-speaking reader.\n"
+        "Detect the main language of the FIRST text (ISO 639-1 code). If it is French "
+        'or English, respond {"language": "<code>", "texts": []}. Otherwise translate '
+        "EVERY text into French, faithfully, keeping line breaks, names, links and "
+        'quoted history, and respond {"language": "<code>", "texts": ["<text 0 in '
+        'French>", "<text 1 in French>", ...]} with exactly one entry per input text.'
+    )
+    result = _chat_json(client, model, system, numbered)
+    lang = str(result.get("language", "")).lower().strip()[:5]
+    out = result.get("texts") or []
+    if lang in TRANSLATE_SKIP or len(out) != len(texts):
+        return {"language": lang, "texts": None}
+    return {"language": lang, "texts": [str(t) for t in out]}

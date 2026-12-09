@@ -143,7 +143,7 @@ def _fetch_into_db(db: Session, mailbox: Mailbox) -> list[Email]:
             if skip:
                 existing.status = "ignored"
                 existing.category = "other"
-                existing.category_reason = "Sent by this mailbox itself"
+                existing.category_reason = "Envoyé par cette boîte elle-même"
                 existing.processed_at = _utcnow()
             else:
                 existing.status = "new"
@@ -165,7 +165,7 @@ def _fetch_into_db(db: Session, mailbox: Mailbox) -> list[Email]:
             is_auto=is_auto,
             status="ignored" if skip else "new",
             category="other" if skip else None,
-            category_reason="Sent by this mailbox itself"
+            category_reason="Envoyé par cette boîte elle-même"
             if skip
             else None,
             processed_at=_utcnow() if skip else None,
@@ -204,12 +204,12 @@ def _process_email(db: Session, mailbox: Mailbox, agent: Agent, client, model: s
     # ignore (so e.g. a marketing offer can be politely declined if configured).
     if email.category == "spam":
         email.status = "ignored"
-        email.action_reason = "Classified as spam - the agent never engages spam."
+        email.action_reason = "Classé comme spam - l'agent ne répond jamais au spam."
         return
 
     if email.is_auto:
         email.status = "ignored"
-        email.action_reason = "Auto-generated message - never replied to."
+        email.action_reason = "Message automatique - jamais de réponse."
         return
 
     allow_escalation = bool(agent.escalation_enabled and agent.escalation_email)

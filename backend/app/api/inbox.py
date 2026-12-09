@@ -1,6 +1,8 @@
 """Live mailbox ('augmented inbox'): browse the real IMAP folder, toggle read/
 unread, reply and delete - merged with the agent's verdict on each message."""
 
+import hashlib
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -15,6 +17,7 @@ from ..schemas import (
     InboxReplyOut,
     InboxSuggestIn,
     InboxSuggestOut,
+    InboxTranslateOut,
 )
 from ..services import bbcode, crypto, imap_client, llm, smtp_client
 from .deps import get_current_user, get_db
@@ -225,3 +228,41 @@ def suggest_reply(
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"LLM error: {exc}")
     return InboxSuggestOut(body=body)
+
+
+# ponytail: in-process cache, lost on restart and capped by a crude clear - move to a
+# DB column if translation cost ever matters.
+_translations: dict[str, InboxTranslateOut] = {}
+
+
+@router.post("/{mailbox_id}/inbox/{uid}/translate", response_model=InboxTranslateOut)
+def translate_inbox_message(mailbox_id: int, uid: int, db: Session = Depends(get_db)):
+    """Translate the thread as it stands (message + agent/manual replies) into
+    French - unless it is already French or English (body/replies stay null)."""
+    mailbox = _mailbox(db, mailbox_id)
+    try:
+        m = imap_client.fetch_message(**_imap_args(mailbox), uid=uid)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"IMAP error: {exc}")
+    e = _verdicts(db, mailbox_id, [m["message_id"]] if m["message_id"] else []).get(m["message_id"])
+    replies = [r.body for r in sorted(e.replies, key=lambda r: r.id)] if e else []
+    texts = [m.get("body_text", "") or "", *replies]
+    key = hashlib.sha256("\x00".join(texts).encode()).hexdigest()
+    if key in _translations:
+        return _translations[key]
+    try:
+        client, default_model = llm.get_llm(db)
+    except llm.LLMNotConfigured as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    agent = mailbox.agent
+    try:
+        r = llm.translate_thread(client, (agent.model if agent else None) or default_model, texts)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"LLM error: {exc}")
+    out = InboxTranslateOut(language=r["language"])
+    if r["texts"]:
+        out.body, out.replies = r["texts"][0], r["texts"][1:]
+    if len(_translations) > 500:
+        _translations.clear()
+    _translations[key] = out
+    return out

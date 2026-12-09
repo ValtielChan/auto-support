@@ -78,6 +78,8 @@ export const api = {
   listInbox: (mailboxId, limit = 50, offset = 0) =>
     request(`/mailboxes/${mailboxId}/inbox${qs({ limit, offset })}`),
   getInboxMessage: (mailboxId, uid) => request(`/mailboxes/${mailboxId}/inbox/${uid}`),
+  translateInboxMessage: (mailboxId, uid) =>
+    request(`/mailboxes/${mailboxId}/inbox/${uid}/translate`, { method: 'POST' }),
   setInboxFlags: (mailboxId, uids, seen) =>
     request(`/mailboxes/${mailboxId}/inbox/flags`, { method: 'POST', body: { uids, seen } }),
   deleteInboxMessages: (mailboxId, uids) =>
